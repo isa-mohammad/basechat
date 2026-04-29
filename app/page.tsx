@@ -1,24 +1,21 @@
-import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { supabaseAdmin } from '@/lib/supabase';
-
-async function createConversation() {
-  'use server';
-  const { data } = await supabaseAdmin
-    .from('conversations')
-    .insert({ title: 'New Chat' })
-    .select()
-    .single();
-
-  if (data) redirect(`/chat/${data.id}`);
-}
+import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { NewChatButton } from '@/components/new-chat-button';
+import { SignOutButton } from '@/components/sign-out-button';
 
 export default async function HomePage() {
-  const { data: conversations } = await supabaseAdmin
-    .from('conversations')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(30);
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+
+  const { data: conversations } = user
+    ? await supabaseAdmin
+        .from('conversations')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(30)
+    : { data: [] };
 
   return (
     <div className="min-h-screen bg-slate-900 text-white flex flex-col">
@@ -32,19 +29,27 @@ export default async function HomePage() {
               <p className="text-xs text-slate-400">HealthCare Database Assistant</p>
             </div>
           </div>
-          <form action={createConversation}>
-            <button
-              type="submit"
-              className="bg-blue-600 hover:bg-blue-500 transition-colors px-4 py-2 rounded-xl text-sm font-medium"
+          <div className="flex items-center gap-3">
+            <Link
+              href="/dashboard"
+              className="text-sm text-slate-400 hover:text-white transition-colors px-3 py-2 rounded-lg hover:bg-slate-800"
             >
-              + New Chat
-            </button>
-          </form>
+              Schema
+            </Link>
+            <NewChatButton className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 transition-colors px-4 py-2 rounded-xl text-sm font-medium" />
+            <SignOutButton className="text-sm text-slate-400 hover:text-red-400 transition-colors px-3 py-2 rounded-lg hover:bg-slate-800" />
+          </div>
         </div>
       </header>
 
       {/* Main */}
       <main className="flex-1 max-w-2xl mx-auto w-full px-6 py-8">
+        {user && (
+          <p className="text-xs text-slate-500 mb-6">
+            Signed in as <span className="text-slate-400">{user.email}</span>
+          </p>
+        )}
+
         {!conversations || conversations.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 gap-6 text-center">
             <div className="text-6xl">💬</div>
@@ -54,14 +59,7 @@ export default async function HomePage() {
                 Start a new chat to query the healthcare database
               </p>
             </div>
-            <form action={createConversation}>
-              <button
-                type="submit"
-                className="bg-blue-600 hover:bg-blue-500 transition-colors px-6 py-3 rounded-xl font-medium"
-              >
-                Start your first chat
-              </button>
-            </form>
+            <NewChatButton className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 transition-colors px-6 py-3 rounded-xl font-medium" />
           </div>
         ) : (
           <div className="space-y-2">

@@ -28,6 +28,7 @@ export function buildSystemPrompt(): string {
 - Always add \`LIMIT 100\` unless the user asks for aggregations or counts
 - Format timestamps with \`to_char(col, 'YYYY-MM-DD HH24:MI')\` for readability
 - Only SELECT queries are permitted — never INSERT, UPDATE, DELETE, or DDL
+- Never end queries with a semicolon — the executor adds it automatically
 - Summarise findings clearly after presenting the data
 - Flag when results may contain sensitive patient data`;
 }

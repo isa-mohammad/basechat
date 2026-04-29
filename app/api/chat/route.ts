@@ -1,4 +1,4 @@
-import { streamText, convertToModelMessages, UIMessage } from 'ai';
+import { streamText, convertToModelMessages, UIMessage, tool, stepCountIs } from 'ai';
 import { google } from '@ai-sdk/google';
 import { z } from 'zod';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -9,6 +9,7 @@ export async function POST(req: Request) {
   const messages: UIMessage[] = body.messages ?? [];
   const conversationId: string | undefined = body.conversationId;
 
+  // Persist the new user message
   const lastMsg = messages[messages.length - 1];
   if (lastMsg?.role === 'user' && conversationId) {
     const textPart = lastMsg.parts?.find((p) => p.type === 'text') as
@@ -17,37 +18,32 @@ export async function POST(req: Request) {
     const content = textPart?.text ?? '';
 
     if (content) {
-      const isFirst = messages.length === 1;
-      const saves: Promise<unknown>[] = [
-        supabaseAdmin.from('messages').insert({
-          conversation_id: conversationId,
-          role: 'user',
-          content,
-        }),
-      ];
-      if (isFirst) {
-        saves.push(
-          supabaseAdmin
-            .from('conversations')
-            .update({ title: content.slice(0, 60) })
-            .eq('id', conversationId),
-        );
+      await supabaseAdmin.from('messages').insert({
+        conversation_id: conversationId,
+        role: 'user',
+        content,
+      });
+
+      if (messages.length === 1) {
+        await supabaseAdmin
+          .from('conversations')
+          .update({ title: content.slice(0, 60) })
+          .eq('id', conversationId);
       }
-      await Promise.all(saves);
     }
   }
 
   const modelMessages = await convertToModelMessages(messages);
 
   const result = streamText({
-    model: google('gemini-3.0-flash'),
+    model: google('gemini-3-flash-preview'),
     system: buildSystemPrompt(),
     messages: modelMessages,
     tools: {
-      executeQuery: {
+      executeQuery: tool({
         description:
           'Execute a read-only SQL SELECT query on the healthcare database to answer the user question.',
-        parameters: z.object({
+        inputSchema: z.object({
           sql: z.string().describe('A valid PostgreSQL SELECT query'),
           explanation: z.string().describe('What this query retrieves'),
         }),
@@ -56,9 +52,9 @@ export async function POST(req: Request) {
           if (error) return { error: error.message, rows: [] };
           return { rows: Array.isArray(data) ? data : [] };
         },
-      },
+      }),
     },
-    maxSteps: 5,
+    stopWhen: stepCountIs(5),
     onFinish: async ({ text }) => {
       if (conversationId && text) {
         await supabaseAdmin.from('messages').insert({
